@@ -6,6 +6,7 @@ from chd_grade_notifier.core import (
     find_grade_page,
     normalize_table,
     run_forever,
+    wait_for_grade_page,
 )
 
 
@@ -42,6 +43,14 @@ class CoreTests(unittest.TestCase):
         page, grades = result
         self.assertIn("grade", page.url)
         self.assertEqual(grades["rows"][0]["成绩"], "92")
+
+    def test_wait_for_grade_page_can_timeout_immediately(self):
+        class EmptyContext:
+            pages = []
+
+        self.assertIsNone(
+            wait_for_grade_page(EmptyContext(), timeout_seconds=0, poll_seconds=0)
+        )
 
     def test_normalize_grade_table(self):
         table = normalize_table(

@@ -153,6 +153,20 @@ def find_grade_page(context: "BrowserContext") -> tuple["Page", dict[str, Any]] 
     return None
 
 
+def wait_for_grade_page(
+    context: "BrowserContext", timeout_seconds: float = 600, poll_seconds: float = 1
+) -> tuple["Page", dict[str, Any]] | None:
+    """Wait until a recognizable grade table appears in any open page."""
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        result = find_grade_page(context)
+        if result is not None:
+            return result
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(poll_seconds)
+
+
 def launch_context(playwright: Any, profile: Path, headless: bool) -> "BrowserContext":
     profile.mkdir(parents=True, exist_ok=True)
     return playwright.chromium.launch_persistent_context(
@@ -324,18 +338,25 @@ def setup_interactive(webhook: str | None = None) -> int:
             page.goto(HOME_URL, wait_until="domcontentloaded", timeout=60_000)
         except PlaywrightTimeoutError:
             logging.warning("首页加载超时，保留浏览器供手动继续")
-        input("确认页面上已经显示成绩表后，回到此窗口按 Enter：")
-        result = find_grade_page(context)
+        page.bring_to_front()
+        print(
+            "请在专用 Chromium 中完成登录并进入成绩表；"
+            "检测成功后程序会自动继续，无需在此窗口按 Enter。"
+        )
+        result = wait_for_grade_page(context)
         if result is None:
             has_auth_page = any(AUTH_HOST in candidate.url for candidate in context.pages)
             context.close()
             if has_auth_page:
                 print(
-                    "没有找到成绩表页面，且至少一个标签页仍停留在统一身份认证页面；"
-                    "请完成登录后重新运行 setup。"
+                    "等待 10 分钟后仍没有找到成绩表页面，且至少一个标签页仍停留在"
+                    "统一身份认证页面；请重新运行 setup。"
                 )
             else:
-                print("所有已打开标签页中都无法识别成绩表，请进入成绩查询页面后重试。")
+                print(
+                    "等待 10 分钟后，所有已打开标签页中仍无法识别成绩表；"
+                    "请进入成绩查询页面后重试。"
+                )
             return 2
         page, grades = result
         config = {
