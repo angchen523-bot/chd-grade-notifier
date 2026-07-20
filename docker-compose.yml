@@ -1,0 +1,13 @@
+services:
+  notifier:
+    build: .
+    restart: unless-stopped
+    init: true
+    shm_size: "1gb"
+    environment:
+      CHD_GRADE_DATA_DIR: /data
+      CHD_GRADE_STATE_FILE: /data/storage-state.json
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data:/data
+

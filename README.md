@@ -1,6 +1,11 @@
 # 长安大学成绩企业微信通知器
 
-这是一个面向 Windows 11 的本地定时程序：复用你在浏览器里完成的长安大学统一身份认证，每 4 小时读取一次成绩表，并通过企业微信群机器人发送成绩。
+这是一个长安大学教务系统成绩通知程序：复用你在浏览器里完成的统一身份认证，每 4 小时读取一次成绩表，并通过企业微信群机器人发送成绩。
+
+支持两种运行方式：
+
+- Windows 计划任务：电脑开机时运行；
+- Linux VPS + Docker：服务器常驻，个人电脑关机后仍可运行。
 
 ## 为什么在本机运行
 
@@ -30,6 +35,14 @@ Set-ExecutionPolicy -Scope Process Bypass
 5. 创建每 4 小时执行一次的 Windows 计划任务。
 
 首次配置时，务必在浏览器中进入真正显示成绩表格的页面，再回到 PowerShell 按 Enter。
+
+首次配置还会生成跨平台登录状态文件 `%LOCALAPPDATA%\CHDGradeNotifier\storage-state.json`，供 VPS 使用。它包含登录会话，必须妥善保管。
+
+## Linux VPS 常驻运行
+
+项目包含 `Dockerfile` 和 `docker-compose.yml`。VPS 容器启动后立即检查一次，之后每 4 小时检查；浏览器登录状态和运行记录保存在服务器的 `data` 目录，容器或服务器重启后仍会保留。
+
+完整步骤见 [Linux VPS 部署说明](docs/VPS.md)。
 
 ## 常用命令
 
@@ -74,6 +87,7 @@ Get-Content "$env:LOCALAPPDATA\CHDGradeNotifier\notifier.log" -Tail 100
 ## 安全说明
 
 - 不要提交 `%LOCALAPPDATA%\CHDGradeNotifier`。
+- 不要提交 VPS 的 `data` 目录。
 - 不要把教务系统账号密码写进代码或 GitHub Secrets。
 - 企业微信 Webhook 等同于群消息发送权限，泄露后应立即在群机器人设置中重置。
 - 登录失效时，程序最多每 24 小时提醒一次，避免刷屏。
@@ -84,4 +98,3 @@ Get-Content "$env:LOCALAPPDATA\CHDGradeNotifier\notifier.log" -Tail 100
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-
