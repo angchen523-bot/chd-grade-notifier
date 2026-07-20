@@ -1,6 +1,11 @@
 import unittest
 
-from chd_grade_notifier.core import changed_rows, chunk_markdown, normalize_table
+from chd_grade_notifier.core import (
+    changed_rows,
+    chunk_markdown,
+    normalize_table,
+    run_forever,
+)
 
 
 class CoreTests(unittest.TestCase):
@@ -25,6 +30,10 @@ class CoreTests(unittest.TestCase):
         chunks = chunk_markdown("# 成绩", ["- 测试" * 100 for _ in range(10)], 500)
         self.assertGreater(len(chunks), 1)
         self.assertTrue(all(len(chunk.encode("utf-8")) <= 500 for chunk in chunks))
+
+    def test_daemon_rejects_invalid_interval(self):
+        with self.assertRaises(ValueError):
+            run_forever(0)
 
 
 if __name__ == "__main__":

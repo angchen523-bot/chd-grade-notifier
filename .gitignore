@@ -8,4 +8,4 @@ config.json
 state.json
 browser-profile/
 *.log
-
+.env

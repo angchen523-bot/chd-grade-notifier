@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable
@@ -40,6 +41,7 @@ def paths() -> dict[str, Path]:
         "config": root / "config.json",
         "state": root / "state.json",
         "profile": root / "browser-profile",
+        "storage_state": root / "storage-state.json",
         "log": root / "notifier.log",
     }
 
@@ -148,6 +150,26 @@ def launch_context(playwright: Any, profile: Path, headless: bool) -> "BrowserCo
         timezone_id="Asia/Shanghai",
         viewport={"width": 1440, "height": 1000},
     )
+
+
+def launch_run_context(
+    playwright: Any, profile: Path
+) -> tuple["BrowserContext", Path | None]:
+    state_value = os.environ.get("CHD_GRADE_STATE_FILE")
+    if not state_value:
+        return launch_context(playwright, profile, headless=True), None
+
+    state_path = Path(state_value).expanduser().resolve()
+    if not state_path.is_file():
+        raise RuntimeError(f"登录状态文件不存在：{state_path}")
+    browser = playwright.chromium.launch(headless=True)
+    context = browser.new_context(
+        storage_state=str(state_path),
+        locale="zh-CN",
+        timezone_id="Asia/Shanghai",
+        viewport={"width": 1440, "height": 1000},
+    )
+    return context, state_path
 
 
 def _index(headers: list[str], candidates: tuple[str, ...]) -> str | None:
@@ -303,6 +325,7 @@ def setup_interactive(webhook: str | None = None) -> int:
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         write_json(p["config"], config)
+        context.storage_state(path=str(p["storage_state"]))
         context.close()
 
     print(f"已识别 {len(grades['rows'])} 条成绩，配置保存在：{p['config']}")
@@ -331,6 +354,13 @@ def run_once() -> int:
     p = paths()
     configure_logging(p["log"])
     config = read_json(p["config"], {})
+    config["grade_url"] = os.environ.get("CHD_GRADE_URL", config.get("grade_url"))
+    config["wecom_webhook"] = os.environ.get(
+        "WECOM_WEBHOOK", config.get("wecom_webhook")
+    )
+    config["send_mode"] = os.environ.get(
+        "CHD_GRADE_SEND_MODE", config.get("send_mode", "always")
+    )
     if not config.get("grade_url") or not config.get("wecom_webhook"):
         logging.error("尚未完成配置，请先运行：chd-grade-notifier setup")
         return 2
@@ -339,7 +369,7 @@ def run_once() -> int:
 
     try:
         with sync_playwright() as playwright:
-            context = launch_context(playwright, p["profile"], headless=True)
+            context, storage_state_path = launch_run_context(playwright, p["profile"])
             page = context.pages[0] if context.pages else context.new_page()
             try:
                 page.goto(config["grade_url"], wait_until="domcontentloaded", timeout=60_000)
@@ -348,16 +378,24 @@ def run_once() -> int:
             if AUTH_HOST in page.url:
                 context.close()
                 if _should_send_auth_alert(state):
+                    recovery = (
+                        "请在本地重新运行 `chd-grade-notifier setup`，"
+                        "再上传新的 `storage-state.json`。"
+                        if storage_state_path
+                        else "请在电脑上重新运行 `chd-grade-notifier setup`。"
+                    )
                     notify(
                         webhook,
                         "# 成绩检查失败",
-                        ["- 教务系统登录已过期，请在电脑上重新运行 `chd-grade-notifier setup`。"],
+                        [f"- 教务系统登录已过期，{recovery}"],
                     )
                     state["last_auth_alert"] = datetime.now(timezone.utc).isoformat()
                     write_json(p["state"], state)
                 logging.error("登录会话已过期")
                 return 3
             grades = extract_grades(page)
+            if storage_state_path:
+                context.storage_state(path=str(storage_state_path))
             context.close()
 
         headers = grades["headers"]
@@ -393,3 +431,19 @@ def run_once() -> int:
         except Exception:
             logging.exception("发送错误通知也失败了")
         return 1
+
+
+def run_forever(interval_hours: float = 4) -> int:
+    if interval_hours <= 0:
+        raise ValueError("检查间隔必须大于 0 小时")
+    interval_seconds = interval_hours * 60 * 60
+    while True:
+        result = run_once()
+        logging.info(
+            "本轮检查退出码 %s；%.2f 小时后再次检查", result, interval_hours
+        )
+        try:
+            time.sleep(interval_seconds)
+        except KeyboardInterrupt:
+            logging.info("收到停止信号，服务退出")
+            return 0
