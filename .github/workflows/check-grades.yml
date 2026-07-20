@@ -1,0 +1,66 @@
+name: Check grades
+
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chd-grade-notifier
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CHD_GRADE_DATA_DIR: ${{ runner.temp }}/chd-grade-notifier
+      CHD_GRADE_STATE_FILE: ${{ runner.temp }}/chd-grade-notifier/storage-state.json
+      CHD_GRADE_URL: ${{ secrets.CHD_GRADE_URL }}
+      WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+      CHD_GRADE_SEND_MODE: always
+      TZ: Asia/Shanghai
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install application and Chromium
+        run: |
+          python -m pip install .
+          python -m playwright install --with-deps chromium
+
+      - name: Restore encrypted login state
+        shell: pwsh
+        env:
+          CHD_STORAGE_STATE_B64: ${{ secrets.CHD_STORAGE_STATE_B64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CHD_STORAGE_STATE_B64)) {
+              throw 'CHD_STORAGE_STATE_B64 secret is missing.'
+          }
+          New-Item -ItemType Directory -Force $env:CHD_GRADE_DATA_DIR | Out-Null
+          $bytes = [Convert]::FromBase64String($env:CHD_STORAGE_STATE_B64.Trim())
+          [IO.File]::WriteAllBytes($env:CHD_GRADE_STATE_FILE, $bytes)
+
+      - name: Validate required secrets
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CHD_GRADE_URL)) {
+              throw 'CHD_GRADE_URL secret is missing.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:WECOM_WEBHOOK)) {
+              throw 'WECOM_WEBHOOK secret is missing.'
+          }
+
+      - name: Check grades and notify WeCom
+        run: python -m chd_grade_notifier run
+
