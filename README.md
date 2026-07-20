@@ -6,6 +6,7 @@
 
 - Windows 计划任务：电脑开机时运行；
 - Linux VPS + Docker：服务器常驻，个人电脑关机后仍可运行。
+- GitHub Actions：无需 VPS，个人电脑关机后仍可运行，但定时和登录会话可靠性较低。
 
 ## 为什么在本机运行
 
@@ -43,6 +44,12 @@ Set-ExecutionPolicy -Scope Process Bypass
 项目包含 `Dockerfile` 和 `docker-compose.yml`。VPS 容器启动后立即检查一次，之后每 4 小时检查；浏览器登录状态和运行记录保存在服务器的 `data` 目录，容器或服务器重启后仍会保留。
 
 完整步骤见 [Linux VPS 部署说明](docs/VPS.md)。
+
+## GitHub Actions 云端运行
+
+仓库包含每 4 小时运行一次的 Actions 工作流，以及将本地登录状态和企业微信 Webhook 安全写入仓库 Secrets 的 PowerShell 脚本。
+
+完整步骤见 [GitHub Actions 部署说明](docs/GITHUB_ACTIONS.md)。
 
 ## 常用命令
 
