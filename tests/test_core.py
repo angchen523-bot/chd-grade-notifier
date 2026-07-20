@@ -3,12 +3,46 @@ import unittest
 from chd_grade_notifier.core import (
     changed_rows,
     chunk_markdown,
+    find_grade_page,
     normalize_table,
     run_forever,
 )
 
 
 class CoreTests(unittest.TestCase):
+    def test_find_grade_page_scans_new_tabs(self):
+        class FakeFrame:
+            def __init__(self, tables):
+                self.tables = tables
+
+            def evaluate(self, _script):
+                return self.tables
+
+        class FakePage:
+            def __init__(self, url, tables):
+                self.url = url
+                self.frames = [FakeFrame(tables)]
+
+        class FakeContext:
+            pages = [
+                FakePage("https://ids.chd.edu.cn/authserver/login", []),
+                FakePage(
+                    "http://bkjw.chd.edu.cn/eams/teach/grade/course/person.action",
+                    [
+                        [
+                            ["学期", "课程名称", "成绩"],
+                            ["2025-2026-2", "高等数学", "92"],
+                        ]
+                    ],
+                ),
+            ]
+
+        result = find_grade_page(FakeContext())
+        self.assertIsNotNone(result)
+        page, grades = result
+        self.assertIn("grade", page.url)
+        self.assertEqual(grades["rows"][0]["成绩"], "92")
+
     def test_normalize_grade_table(self):
         table = normalize_table(
             [

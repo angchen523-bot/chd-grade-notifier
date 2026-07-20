@@ -141,6 +141,18 @@ def extract_grades(page: "Page") -> dict[str, Any]:
     return {"headers": best["headers"], "rows": best["rows"]}
 
 
+def find_grade_page(context: "BrowserContext") -> tuple["Page", dict[str, Any]] | None:
+    """Return the newest open page containing a recognizable grade table."""
+    for candidate in reversed(context.pages):
+        if AUTH_HOST in candidate.url:
+            continue
+        try:
+            return candidate, extract_grades(candidate)
+        except RuntimeError:
+            continue
+    return None
+
+
 def launch_context(playwright: Any, profile: Path, headless: bool) -> "BrowserContext":
     profile.mkdir(parents=True, exist_ok=True)
     return playwright.chromium.launch_persistent_context(
@@ -299,6 +311,11 @@ def setup_interactive(webhook: str | None = None) -> int:
         print("Webhook 格式不正确，应以企业微信机器人地址开头。")
         return 2
 
+    # Save the validated webhook before opening the browser so a failed or
+    # incomplete login can be retried without asking for the secret again.
+    current["wecom_webhook"] = webhook
+    write_json(p["config"], current)
+
     with sync_playwright() as playwright:
         context = launch_context(playwright, p["profile"], headless=False)
         page = context.pages[0] if context.pages else context.new_page()
@@ -308,16 +325,19 @@ def setup_interactive(webhook: str | None = None) -> int:
         except PlaywrightTimeoutError:
             logging.warning("首页加载超时，保留浏览器供手动继续")
         input("确认页面上已经显示成绩表后，回到此窗口按 Enter：")
-        if AUTH_HOST in page.url:
+        result = find_grade_page(context)
+        if result is None:
+            has_auth_page = any(AUTH_HOST in candidate.url for candidate in context.pages)
             context.close()
-            print("仍停留在统一身份认证页面，请登录后重新运行 setup。")
+            if has_auth_page:
+                print(
+                    "没有找到成绩表页面，且至少一个标签页仍停留在统一身份认证页面；"
+                    "请完成登录后重新运行 setup。"
+                )
+            else:
+                print("所有已打开标签页中都无法识别成绩表，请进入成绩查询页面后重试。")
             return 2
-        try:
-            grades = extract_grades(page)
-        except RuntimeError as exc:
-            context.close()
-            print(f"无法识别成绩表：{exc}")
-            return 2
+        page, grades = result
         config = {
             "grade_url": page.url,
             "wecom_webhook": webhook,
