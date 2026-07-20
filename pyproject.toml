@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chd-grade-notifier"
+version = "0.1.0"
+description = "长安大学教务系统成绩企业微信定时通知器"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "playwright>=1.45,<2",
+]
+
+[project.scripts]
+chd-grade-notifier = "chd_grade_notifier.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+

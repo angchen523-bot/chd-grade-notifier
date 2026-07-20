@@ -1,0 +1,87 @@
+# 长安大学成绩企业微信通知器
+
+这是一个面向 Windows 11 的本地定时程序：复用你在浏览器里完成的长安大学统一身份认证，每 4 小时读取一次成绩表，并通过企业微信群机器人发送成绩。
+
+## 为什么在本机运行
+
+教务系统会跳转到 `ids.chd.edu.cn` 统一身份认证。登录可能包含验证码或二次验证，会话也与登录环境相关，因此不适合把账号密码或 Cookie 放进 GitHub Actions。本项目将浏览器登录资料和企业微信 Webhook 保存在当前 Windows 用户的 `%LOCALAPPDATA%\CHDGradeNotifier`，仓库中不保存这些敏感数据。
+
+## 准备企业微信机器人
+
+1. 在企业微信群中打开“群机器人”。
+2. 添加机器人并复制 Webhook 地址。
+3. 不要把 Webhook 发到聊天、提交到 GitHub 或写入代码。
+
+## 一键安装
+
+打开 PowerShell 7，进入项目目录后运行：
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\install.ps1
+```
+
+脚本会：
+
+1. 创建 `.venv` 虚拟环境；
+2. 安装 Playwright 和 Chromium；
+3. 提示你在独立浏览器窗口登录教务系统并进入显示成绩表格的页面；
+4. 验证成绩表并可选发送测试消息；
+5. 创建每 4 小时执行一次的 Windows 计划任务。
+
+首次配置时，务必在浏览器中进入真正显示成绩表格的页面，再回到 PowerShell 按 Enter。
+
+## 常用命令
+
+立即检查并发送一次：
+
+```powershell
+.\.venv\Scripts\python.exe -m chd_grade_notifier run
+```
+
+登录过期或成绩页地址发生变化时，重新配置：
+
+```powershell
+.\.venv\Scripts\python.exe -m chd_grade_notifier setup
+```
+
+删除计划任务（不会删除本地配置和登录资料）：
+
+```powershell
+.\scripts\uninstall-task.ps1
+```
+
+查看日志：
+
+```powershell
+Get-Content "$env:LOCALAPPDATA\CHDGradeNotifier\notifier.log" -Tail 100
+```
+
+## 发送策略
+
+默认严格按需求，每次运行都发送当前完整成绩。若只希望在新增或成绩变化时发送，请把 `%LOCALAPPDATA%\CHDGradeNotifier\config.json` 中的：
+
+```json
+"send_mode": "always"
+```
+
+改为：
+
+```json
+"send_mode": "changes"
+```
+
+## 安全说明
+
+- 不要提交 `%LOCALAPPDATA%\CHDGradeNotifier`。
+- 不要把教务系统账号密码写进代码或 GitHub Secrets。
+- 企业微信 Webhook 等同于群消息发送权限，泄露后应立即在群机器人设置中重置。
+- 登录失效时，程序最多每 24 小时提醒一次，避免刷屏。
+- 程序只读取成绩页面，不进行选课、退课或其他写操作。
+
+## 运行测试
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
